@@ -1,0 +1,68 @@
+# Single source of truth for the Plural Health brand — from plural.health (verified).
+# Edit here; the research + calendar agents read this. Nothing brand-specific is hardcoded
+# in prompts or Python.
+name: Plural Health
+former_name: PlateauMed
+website: https://plural.health
+tagline: Smart. Simple. Powerful healthcare — built for everyone.
+home_market: Nigeria (offices in Abuja & Lagos) and Sub-Saharan Africa, with diaspora reach;
+  global health-tech coverage required in research.
+
+positioning: >-
+  Plural Health is a digital health company building affordable, smart, connected solutions
+  for better healthcare delivery — a connected ecosystem that links hospitals (NeoEHR),
+  insurers (NeoInsure) and patients (myNeo Health) into one interoperable infrastructure.
+
+# The full product suite. Market research and content must cover these.
+# status: live (market actively) | beta (invite users to join; never "coming soon").
+products:
+  - name: NeoEHR
+    status: live
+    what: electronic health records & hospital operations (records, care coordination,
+      inventory, dashboards) — offline-capable, built for Sub-Saharan Africa
+  - name: NeoInsure
+    status: live
+    what: health-insurance platform for HMOs & state social health insurance agencies —
+      ENROLMENT ONLY at this stage; claims processing is NOT live, so content must NEVER
+      imply claims functionality exists
+  - name: NeoPharmacy
+    status: beta
+    what: pharmacy management software, currently in an active FREE BETA — content should
+      invite pharmacies to join the beta and highlight early-access benefits (never "coming soon")
+  - name: myNeo Health
+    status: live
+    what: patient app — appointments, teleconsults, records, lab results, insurance tracking,
+      family management; iOS & Android, offline-capable
+
+# Buyer personas the content must speak to.
+personas:
+  - Hospital owners and administrators
+  - Chief Medical Officers
+  - Medical directors
+  - Healthcare executives
+  - Pharmacy owners
+  - Pharmacists
+
+# Who the products serve (useful context for tone/targeting).
+audiences:
+  - hospitals and clinics
+  - HMOs and private health insurers
+  - state social health insurance agencies
+  - HR / corporates and cooperatives
+  - community health programs
+  - patients and the diaspora
+
+# Real owned channels (for the calendar + reactive engine).
+channels:
+  linkedin: https://www.linkedin.com/company/plural-health/
+  x: https://x.com/plural_health
+  instagram: https://www.instagram.com/plural_health/
+  facebook: https://www.facebook.com/pluralhealth
+  youtube: https://www.youtube.com/@pluralhealth
+
+# Competitors by product line (from market research — adjust as the market shifts).
+competitors:
+  ehr_hospital: [Helium Health, "éClat Healthcare", AjirMed, "OneCare (Innovastra)", Hyella]
+  insurance_claims: [Curacel, Reliance Health]              # insurance/enrolment tech for HMOs & SHIAs
+  patient_app_telemedicine: [Reliance Health, CribMD, eDokita, Wellahealth, "Helium Health (HeliumDoc)"]
+  pharmacy: [PharmaPOS, OneHealth, Remedial Health]         # for pre-launch NeoPharmacy — indicative

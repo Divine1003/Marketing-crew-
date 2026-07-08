@@ -1,0 +1,45 @@
+# gateway/litellm-config.yaml — the model-portability seam.
+#
+# OWNED BY STREAM B (crew runtime & gateway). Dropped in now because the locked
+# decision is "route through a gateway from day one, even while pointing at
+# Claude." The crew sets ANTHROPIC_BASE_URL to this proxy; swapping a model is a
+# change here, not in crew code. The seeder's embeddings can also route through
+# this proxy's /v1/embeddings when EMBEDDINGS_PROVIDER=gateway.
+#
+# Run (Stream B):  litellm --config gateway/litellm-config.yaml --port 4000
+# Then:            export ANTHROPIC_BASE_URL=http://localhost:4000
+#
+# v1 points every alias at Claude. Later, change a model line to a non-Claude
+# provider and the crew is unaffected (re-validate tool-calling per model first).
+
+model_list:
+  # ── judgement / drafting agents — keep on Claude in v1 ──
+  - model_name: crew-judge
+    litellm_params:
+      model: anthropic/claude-opus-4-8
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: crew-draft
+    litellm_params:
+      model: anthropic/claude-sonnet-4-6
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # ── high-volume / low-stakes — Claude in v1; candidates for cheap models later ──
+  - model_name: crew-scan
+    litellm_params:
+      model: anthropic/claude-haiku-4-5-20251001
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # ── embeddings (canon, content, learned memory) ──
+  # Anthropic doesn't serve embeddings; route to Voyage/OpenAI/self-hosted here.
+  - model_name: voyage-3
+    litellm_params:
+      model: voyage/voyage-3
+      api_key: os.environ/VOYAGE_API_KEY
+
+litellm_settings:
+  drop_params: true            # tolerate provider-specific params when swapping
+  # set_verbose: true          # uncomment for proxy-log verification (Stream B acceptance)
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY   # virtual keys + per-key spend tracking

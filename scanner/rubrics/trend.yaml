@@ -1,0 +1,30 @@
+# scanner/rubrics/trend.yaml
+# Own-page trend posts: ride a trend with our own content (low risk), not a reply.
+# relevance = weighted sum of sub-scores in [0,1]; surface if relevance >= threshold
+# AND risk <= risk_cap. half_life is short — trends go stale fast.
+
+type: trend
+weights:
+  brand_relevance: 0.55      # is this in our health/clinic-ops lane?
+  freshness: 0.30            # how fresh / fast-moving
+  safety: 0.15               # inverse of sensitivity (1 = safe)
+threshold: 0.60
+risk_cap: 0.40
+half_life_hours: 4
+
+signals:
+  brand_relevance:           # keyword cues that raise brand relevance
+    - clinic
+    - ehr
+    - health record
+    - patient
+    - pharmacy
+    - telemedicine
+    - digital health
+    - nhia
+    - primary care
+  sensitive:                 # raise risk / lower safety (not no-go, just caution)
+    - death
+    - lawsuit
+    - strike
+    - shortage

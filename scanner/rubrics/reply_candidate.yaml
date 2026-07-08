@@ -1,0 +1,36 @@
+# scanner/rubrics/reply_candidate.yaml
+# Replies to OTHERS' posts as the brand — the highest-risk lane. Stricter
+# threshold, higher residual risk, short half-life. Stream F still keeps these
+# human-only with a daily cap; this rubric just decides what's worth surfacing.
+
+type: reply_candidate
+weights:
+  brand_relevance: 0.35
+  author_influence: 0.20     # bigger/credible author -> more worth engaging
+  opportunity: 0.30          # answerable question / praise / fixable complaint
+  sentiment_fit: 0.15        # neutral/positive easier than hostile
+threshold: 0.68
+risk_cap: 0.35
+half_life_hours: 3
+
+opportunity_types:           # opportunity sub-score by what the post is
+  question: 0.9              # a question we can genuinely answer (operational)
+  praise: 0.7
+  complaint: 0.6             # a fixable product/ops complaint
+  misinformation: 0.0        # never auto-draft; surfaced to human as flag only
+  other: 0.2
+
+signals:
+  brand_relevance:
+    - clinic
+    - ehr
+    - patient record
+    - pharmacy
+    - downtime
+    - timeout
+    - support
+  sensitive:
+    - angry
+    - furious
+    - never again
+    - reporting you

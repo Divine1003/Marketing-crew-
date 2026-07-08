@@ -1,0 +1,46 @@
+# pipeline/specs.yaml — per-platform output contract for the content pipeline.
+#
+# Drives caption drafting (char limits), link placement (the X cost+reach rule:
+# link never in the body), and media sizing (exact dimensions so the human never
+# resizes). `media.<kind>.name` becomes content_media.platform_spec.
+#
+# Limits are current-ish defaults — configurable, verify per account.
+
+platforms:
+
+  linkedin:
+    caption_limit: 3000
+    link_placement: first_comment      # better reach than body links
+    media:
+      square: { name: li_square_1200x1200, w: 1200, h: 1200 }
+      link:   { name: li_link_1200x627,    w: 1200, h: 627 }
+      portrait: { name: li_portrait_1080x1350, w: 1080, h: 1350 }
+
+  x:
+    caption_limit: 280
+    link_placement: first_comment      # link in a reply or bio, NEVER body (0.20 vs 0.015 cost)
+    media:
+      landscape: { name: x_landscape_1600x900, w: 1600, h: 900 }
+      square:    { name: x_square_1080x1080,   w: 1080, h: 1080 }
+
+  instagram:
+    caption_limit: 2200
+    link_placement: bio                # IG captions have no clickable links
+    media:
+      portrait: { name: ig_portrait_1080x1350, w: 1080, h: 1350 }
+      square:   { name: ig_square_1080x1080,   w: 1080, h: 1080 }
+      reel:     { name: ig_reel_1080x1920,     w: 1080, h: 1920 }
+
+  facebook:
+    caption_limit: 5000                # practical cap (hard limit far higher)
+    link_placement: body               # FB renders body links fine
+    media:
+      link:  { name: fb_link_1200x630, w: 1200, h: 630 }
+      square: { name: fb_square_1080x1080, w: 1080, h: 1080 }
+
+# default media kind to use per platform when the caller doesn't specify
+default_media_kind:
+  linkedin: square
+  x: landscape
+  instagram: portrait
+  facebook: link

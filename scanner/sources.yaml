@@ -1,0 +1,46 @@
+# scanner/sources.yaml — what the hourly scan reads.
+#
+# The read/write line (locked): browser-scrape + RSS/news feeds for the public
+# web (no ban risk on reads); cheap read APIs only where needed. NEVER the
+# metered X firehose at scan volume — a 3rd-party read API earns its keep there.
+# Authenticated WRITES as the brand never happen here; this tier only reads.
+#
+# Four buckets map to the reactive engine's inputs. `type` selects the fetcher
+# (scanner/fetch.py): rss | scrape | read_api | fixture (offline tests).
+#
+# primary_platform: where a platform-agnostic trend gets surfaced as an own-post
+# draft (content_item.platform must be set for non-event kinds).
+
+settings:
+  timezone: Africa/Lagos
+  business_hours: [8, 19]          # 08:00–19:00 WAT (confirm §8.4); start inclusive, end exclusive
+  business_days: [mon, tue, wed, thu, fri]
+  primary_platform: linkedin       # default surface for platform-agnostic trends
+  # competitors: SINGLE SOURCE OF TRUTH is canon/brand.yaml (grouped per product line).
+  # The scanner's classify + competitor no-go rule load them from there — do not duplicate
+  # the list here (it drifts). Edit canon/brand.yaml instead.
+
+buckets:
+
+  brand_competitor:                # mentions of us / our products / competitors
+    surface_as: reply_candidate
+    sources:
+      - { name: x_mentions,   type: read_api, provider: x_thirdparty, query: '"Plural Health" OR NeoEHR' }
+      - { name: li_mentions,  type: scrape,   url: "https://www.linkedin.com/search/results/content/?keywords=Plural%20Health" }
+
+  health_news:                     # health-sector + Nigerian-health news -> Friday brief
+    surface_as: research
+    sources:
+      - { name: punch_health,    type: rss, url: "https://punchng.com/topics/health/feed/" }
+      - { name: premiumtimes,    type: rss, url: "https://www.premiumtimesng.com/health/feed" }
+      - { name: who_afro,        type: rss, url: "https://www.afro.who.int/rss.xml" }
+
+  trends:                          # broad trending topics / hashtags
+    surface_as: trend
+    sources:
+      - { name: x_trends_ng, type: read_api, provider: x_thirdparty, query: "trends:nigeria" }
+
+  events:                          # conferences / CFPs / exhibitions
+    surface_as: event
+    sources:
+      - { name: healthtech_ng, type: scrape, url: "https://example-events-ng.test/health" }

@@ -1,0 +1,13 @@
+# Stream A
+PyYAML>=6.0
+psycopg[binary]>=3.1
+# provider=gateway embeddings (optional; offline provider needs nothing)
+requests>=2.31
+
+# Local pilot on a Claude subscription (optional; --sdk path):
+#   pip install claude-agent-sdk      (needs Node.js; then: claude setup-token)
+
+# Local pilot deliverables
+openpyxl>=3.1        # Excel working copy
+reportlab>=4.0       # calendar PDF
+Pillow>=10.0        # logo handling / post visuals

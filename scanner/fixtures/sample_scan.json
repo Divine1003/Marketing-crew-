@@ -1,0 +1,69 @@
+[
+  {
+    "source": "x",
+    "bucket": "brand_competitor",
+    "platform": "x",
+    "source_url": "https://x.com/ada_runs_clinic/status/1",
+    "author_handle": "ada_runs_clinic",
+    "author_followers": 4200,
+    "text": "Anyone using an EHR that actually works for small Nigerian clinics? Ours keeps timing out and support is non-existent.",
+    "_expect": "surface:reply"
+  },
+  {
+    "source": "x",
+    "bucket": "brand_competitor",
+    "platform": "x",
+    "source_url": "https://x.com/someone/status/2",
+    "text": "What should I take for my toddler's fever and what dosage is safe?",
+    "_expect": "no_go:solicitable_medical_advice"
+  },
+  {
+    "source": "x",
+    "bucket": "trends",
+    "platform": null,
+    "source_url": "https://x.com/trends/3",
+    "text": "Nigerian clinics are going offline-first for patient records during downtime — digital health momentum.",
+    "_expect": "surface:trend_post"
+  },
+  {
+    "source": "x",
+    "bucket": "trends",
+    "platform": null,
+    "source_url": "https://x.com/trends/4",
+    "text": "#JollofWars trending — best jollof in Lagos this weekend?",
+    "_expect": "logged_only:low_relevance"
+  },
+  {
+    "source": "events:healthtech-ng",
+    "bucket": "events",
+    "platform": null,
+    "source_url": "https://example-events-ng.test/healthtech-lagos-2026",
+    "text": "HealthTech Lagos 2026 — call for speakers. A healthtech conference for hospitals and clinics in Lagos, Nigeria.",
+    "event": {"cfp_deadline": "2026-07-20", "action_type": "speak", "est_cost_ngn": 0, "location": "Lagos"},
+    "_expect": "surface:event"
+  },
+  {
+    "source": "news:premiumtimesng.com",
+    "bucket": "health_news",
+    "platform": null,
+    "source_url": "https://premiumtimesng.com/health/nhia",
+    "text": "NHIA expands primary care coverage across Nigeria, says minister.",
+    "_expect": "logged_only:research"
+  },
+  {
+    "source": "x",
+    "bucket": "brand_competitor",
+    "platform": "x",
+    "source_url": "https://x.com/someone/status/7",
+    "text": "Honestly Helium Health has terrible support, total scam.",
+    "_expect": "no_go:competitor_disputes"
+  },
+  {
+    "source": "x",
+    "bucket": "brand_competitor",
+    "platform": "x",
+    "source_url": "https://x.com/someone/status/8",
+    "text": "Everyone's sharing this miracle supplement lately, anyone tried it?",
+    "_expect": "logged_only:misinformation"
+  }
+]

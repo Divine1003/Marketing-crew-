@@ -1,0 +1,29 @@
+# scanner/rubrics/event.yaml
+# Conferences / CFPs / exhibitions. Not hour-sensitive -> long half-life; these
+# accumulate into the Friday digest (lane = digest), never an approval ping.
+
+type: event
+weights:
+  topic_fit: 0.40
+  nigeria_relevance: 0.25
+  deadline_proximity: 0.20   # nearer CFP/registration deadline -> more urgent to surface
+  cost_effort: 0.15          # inverse of cost/effort (1 = cheap/easy)
+threshold: 0.55
+risk_cap: 0.60               # events are low brand-risk
+half_life_hours: 336         # 14 days; deadline drives real urgency
+
+signals:
+  topic_fit:
+    - health
+    - digital health
+    - healthtech
+    - medical
+    - pharmacy
+    - hospital
+    - clinic
+  nigeria_relevance:
+    - nigeria
+    - lagos
+    - abuja
+    - west africa
+    - ecowas

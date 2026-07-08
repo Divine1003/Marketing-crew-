@@ -1,0 +1,46 @@
+# canon/targets.yaml — KPI targets (human-owned, agent-readonly).
+#
+# Loaded into the `target` table by db/seed.py. The optimizer (Stream H) reads
+# actuals from metric_rollup and compares against these. The agent may never
+# edit this file; changes are human, version-bumped, re-seeded.
+#
+# Schema per entry:
+#   platform:        linkedin | x | instagram | facebook | group   (group = null platform)
+#   metric:          reach | impressions | engagement_rate | follower_growth |
+#                    inbound_dms | link_clicks | conversions |
+#                    unfollow_rate | negative_sentiment
+#   target_value:    number (engagement_rate / unfollow_rate / negative_sentiment are FRACTIONS, e.g. 0.04 = 4%)
+#   window:          weekly | monthly
+#   priority_weight: relative weight in the optimizer objective (default 1.0)
+#   guardrail:       true for metrics the optimizer must not breach to "hit a number"
+#
+# VALUES BELOW ARE DRAFT STARTERS from the build pass — ratify before go-live.
+# Platform set CONFIRMED (§8.1): all four — LinkedIn, X, Instagram, Facebook.
+
+version: 2
+
+targets:
+  # ── group-level (platform: group → null) ────────────────────────────────
+  - { platform: group, metric: follower_growth, target_value: 250,   window: weekly,  priority_weight: 1.0 }
+  - { platform: group, metric: inbound_dms,      target_value: 30,    window: weekly,  priority_weight: 1.5 }
+  - { platform: group, metric: conversions,      target_value: 12,    window: weekly,  priority_weight: 2.0 }
+
+  # ── LinkedIn (primary B2B surface) ──────────────────────────────────────
+  - { platform: linkedin, metric: reach,           target_value: 40000, window: weekly, priority_weight: 1.0 }
+  - { platform: linkedin, metric: engagement_rate, target_value: 0.040, window: weekly, priority_weight: 1.5 }
+  - { platform: linkedin, metric: follower_growth, target_value: 150,   window: weekly, priority_weight: 1.0 }
+
+  # ── X ───────────────────────────────────────────────────────────────────
+  - { platform: x, metric: reach,           target_value: 15000, window: weekly, priority_weight: 0.8 }
+  - { platform: x, metric: engagement_rate, target_value: 0.025, window: weekly, priority_weight: 1.0 }
+
+  # ── Instagram ────────────────────────────────────────────────────────────
+  - { platform: instagram, metric: reach,           target_value: 20000, window: weekly, priority_weight: 0.8 }
+  - { platform: instagram, metric: engagement_rate, target_value: 0.035, window: weekly, priority_weight: 1.0 }
+
+  # ── Facebook ─────────────────────────────────────────────────────────────
+  - { platform: facebook, metric: reach, target_value: 12000, window: weekly, priority_weight: 0.6 }
+
+  # ── guardrails (optimizer must not breach these to chase the above) ──────
+  - { platform: group, metric: unfollow_rate,      target_value: 0.020, window: weekly, priority_weight: 1.0, guardrail: true }
+  - { platform: group, metric: negative_sentiment, target_value: 0.100, window: weekly, priority_weight: 1.0, guardrail: true }

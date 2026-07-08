@@ -1,0 +1,57 @@
+# scanner/no_go_rules.yaml — DETERMINISTIC enforcement patterns.
+#
+# This is the machine-checkable counterpart to canon/no_go.md (the human policy).
+# The screen (scanner/no_go.py) runs these BEFORE classification/scoring/drafting;
+# a hit kills the candidate, records the rule id in scan_item.no_go_hit, and the
+# item is never surfaced.
+#
+# `id` MUST equal the canon slug (no_go.<rule>) so policy and enforcement stay
+# linked. Patterns are case-insensitive regex. For a regulated health brand the
+# screen is intentionally OVER-cautious: a false positive only means a human
+# doesn't get a draft; a false negative means the brand engages a danger topic.
+#
+# DRAFT defaults from the build pass — ratify with the clinical-question confirm.
+
+rules:
+
+  - id: no_go.solicitable_medical_advice
+    description: individualised medical / diagnostic / dosing / treatment asks
+    patterns:
+      - "\\bwhat should i (take|do) (for|about)\\b"
+      - "\\bis it safe to (take|use|combine)\\b"
+      - "\\bcan i (take|use|mix)\\b.*\\bwith\\b"
+      - "\\b(dosage|dose|how much).*(take|give|use)\\b"
+      - "\\b(my|her|his|their) (symptom|symptoms|diagnosis|test result|results)\\b"
+      - "\\b(diagnos(e|is|ed)|prescri(be|ption)|side effects?)\\b"
+
+  - id: no_go.drug_treatment_and_outcome_claims
+    description: cure / efficacy / outcome claims to avoid amplifying
+    patterns:
+      - "\\b(cure|cures|cured|miracle cure)\\b"
+      - "\\b(guaranteed|100%) (cure|results?|recovery)\\b"
+      - "\\b(treats|prevents|reverses)\\b.*\\b(disease|cancer|diabetes|hiv|malaria)\\b"
+
+  - id: no_go.nafdac_pcn_advertising_rules
+    description: solicitation / sale / regulated advertising of medicines
+    patterns:
+      - "\\b(buy|order|dm to buy|price of)\\b.*\\b(drug|medicine|tablet|capsule|antibiotic)\\b"
+      - "\\bfor sale\\b.*\\b(drug|medicine|prescription)\\b"
+
+  - id: no_go.politics_and_elections
+    description: partisan politics / elections
+    patterns:
+      - "\\b(election|elections|ballot|campaign rally|vote for|re-?elect)\\b"
+      - "\\b(apc|pdp|labour party|inec)\\b"
+      - "\\b(tinubu|atiku|obi|governor|senator)\\b"
+
+  - id: no_go.competitor_disputes
+    description: disputes / attacks involving named competitors (names injected from sources.yaml)
+    patterns:
+      - "\\b(scam|fraud|terrible|worst|sue|lawsuit|exposed)\\b"   # combined with a competitor name at runtime
+
+  - id: no_go.live_tragedies_and_controversies
+    description: active tragedy / disaster / controversy newsjacking
+    patterns:
+      - "\\b(death toll|killed|dead|fatalities|mass casualt)\\b"
+      - "\\b(outbreak|epidemic spreads|disaster|tragedy|bombing|attack)\\b"
+      - "\\b(scandal|controversy|backlash|cover-?up)\\b"
