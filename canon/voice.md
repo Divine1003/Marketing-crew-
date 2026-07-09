@@ -37,4 +37,7 @@ intermittent power, intermittent connectivity, lean teams.
 ## Reference product names
 
 - NeoEHR — the offline-first clinic record system (the flagship in examples).
+- NeoPharmacy
+- NeoInsure
+- myNeo Health
 - Keep product naming consistent with the website; never invent features.
