@@ -28,7 +28,7 @@ products:
   - name: NeoPharmacy
     status: beta
     what: pharmacy management software, currently in an active FREE BETA — content should
-      invite pharmacies to join the beta and highlight early-access benefits (never "coming soon")
+      invite pharmacies to join the beta and highlight early-access benefits
   - name: myNeo Health
     status: live
     what: patient app — appointments, teleconsults, records, lab results, insurance tracking,
