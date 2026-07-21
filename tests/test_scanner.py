@@ -142,9 +142,12 @@ def test_business_hours_gate():
     biz = datetime(2026, 6, 30, 10, 0, tzinfo=wat)        # Tue 10:00 WAT
     sat = datetime(2026, 7, 4, 10, 0, tzinfo=wat)         # Sat 10:00 WAT
     evening = datetime(2026, 6, 30, 22, 0, tzinfo=wat)    # Tue 22:00 WAT
+    early = datetime(2026, 6, 30, 6, 0, tzinfo=wat)       # Tue 06:00 WAT (before 07:00)
     check("hours: Tue 10:00 WAT is business hours", scan_mod.is_business_hours(biz, settings))
-    check("hours: Saturday is not", not scan_mod.is_business_hours(sat, settings))
-    check("hours: Tue 22:00 is not", not scan_mod.is_business_hours(evening, settings))
+    check("hours: Saturday IS business hours (weekends included, decisions §3)",
+          scan_mod.is_business_hours(sat, settings))
+    check("hours: Tue 22:00 is not (end exclusive)", not scan_mod.is_business_hours(evening, settings))
+    check("hours: Tue 06:00 is not (before 07:00)", not scan_mod.is_business_hours(early, settings))
 
 
 def main() -> int:

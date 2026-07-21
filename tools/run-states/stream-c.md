@@ -1,57 +1,59 @@
-# Run-state — Stream C (scanning & scoring)
+# Stream C — Console, part one: auth and canon (run state)
 
-> Append-only; must survive a context reset. Calibrated honesty: done vs pending.
+Dispatched 2026-07-15. Working repo: `c:\Users\HP\Desktop\plural-marketing-crew`.
+Built the console's domain layer and proved it against the fake ledger; the Next.js UI + live
+Postgres are PENDING Track 0, same pattern as Streams A/B.
 
-## Status: BUILT & OFFLINE-VALIDATED — live run PENDING (needs A's DB + real fetchers)
+## Pre-flight (reported before building)
 
-Scanner pipeline exists and passes a 25-check offline suite with a fake ledger and
-fixtures. No live fetch (RSS/scrape/read-API) and no DB write have been exercised.
+- **No Next.js app exists** (no package.json / .tsx / next.config). The old `dashboard/` is Python —
+  the OLD plan's Stream G (analytics + a static `design-mockup.html`), not this console. Auth, canon
+  CRUD and the proposal inbox are all genuinely new.
+- **Stream-letter remap.** In the OLD plan Stream C was the scanner; in the NEW plan Stream C is the
+  console. The old scanner run state was preserved as `tools/run-states/stream-c-old-scanner.md`
+  (the scanner code + its 26-check suite are untouched and still green; in the new plan the scanner
+  is Scout's tool, Stream D). This `stream-c.md` is now the console.
 
-## Deliverables — state
-- [x] `scanner/sources.yaml` — four buckets (brand/competitor, health news, trends,
-      events), the read/write line encoded (RSS/scrape/cheap read API; never the X
-      firehose), competitors + primary_platform + business-hours config.
-- [x] `scanner/no_go_rules.yaml` + `scanner/no_go.py` — DETERMINISTIC screen keyed
-      to canon no_go slugs; competitor rule needs name+dispute cue. Runs first.
-- [x] `scanner/rubrics/{trend,reply_candidate,event}.yaml` + `scanner/score.py` —
-      per-type weighted scoring; misinformation never surfaces (flag-only).
-- [x] `scanner/classify.py` — bucket+cues → source_kind/opportunity/kind/lane/platform.
-- [x] `scanner/fetch.py` — FixtureFetcher (offline), stdlib RSSFetcher, scrape/
-      read-API stubs (network-bound, documented).
-- [x] `scanner/scan.py` — orchestrator (no-go-first), business-hours gate, scan_item
-      + surfaced content_item writes; ledger injected.
+## Done (offline, verified) — `tests/test_stream_c.py` = 23 passed, 0 failed
 
-## Verified OFFLINE (fake ledger + fixtures)
-- [x] no-go screen kills medical-advice/politics/competitor-dispute; passes clean +
-      competitor-without-dispute. **Acceptance: no-go hits recorded, never surfaced.**
-- [x] full pass over 8 fixtures: 8 scan_item logged, 2 no-go (not surfaced, no
-      content_item), 3 surfaced (reply/trend_post/event), 3 logged-only
-      (low-relevance/research/misinformation). **Acceptance: ≥N scan rows; surfaced
-      rows carry relevance/risk/half_life; reply has platform+target_post_url; event
-      has null platform (CHECK-safe).**
-- [x] business-hours gate true for Tue 10:00 WAT, false for Saturday and 22:00.
+Domain layer in a new `console/` package, over the `Ledger` interface:
 
-## PENDING — live
-- [ ] Real fetchers: wire RSSFetcher to the health-news feeds; implement the
-      scrape (headed-Playwright) + cheap X read-API providers in sources.yaml.
-- [ ] Run against A's DB: confirm scan_item + content_item rows persist and
-      origin_scan_id links surfaced items to their scan row.
-- [ ] Cron: install the Lagos-business-hours schedule (e.g. `0 8-17 * * 1-5` in WAT)
-      calling `python scanner/scan.py` (which self-gates via is_business_hours).
+- **`console/auth.py` — sign in by link, people, roles.** No passwords, **no public sign up**: an
+  admin adds a person (email + Telegram + role in admin|first|second|viewer); only a known, active
+  person can be issued a magic link; links are single-use and expire (15 min). Verified: admin-only
+  person creation, unknown-email refused, verify→session, single-use, expiry.
+- **`console/canon.py` — admin CRUD.** add_customer, mark_customer_former (agents stop naming from
+  that day; published posts stay up), set_product (status AND may_mention AND description_line as
+  separate fields), set_customer_consent (per-scope), add_claim (admin approval sets active=true),
+  add_campaign (owner + end date required, or it is refused), add_awareness_day (defaults to a FLAG
+  gate). **Every function requires an admin actor.**
+- **`console/proposals.py` — the canon-proposal inbox.** An agent submits a proposal; it sits pending;
+  an admin approves (applies the change as admin + writes an audit) or rejects (canon untouched).
+  An agent cannot approve.
+- **Fake ledger extended** (people, magic links, canon writers, canon_proposal, audit) — dumb stores;
+  role enforcement lives in `console/` (app layer) and, in production, in the `crew_agent` grant
+  (0001_init.sql).
+- Full offline gate green: run_offline 24, scanner 26, pipeline 17, surfaces 23, dashboard 26,
+  lanes 25, optimizer 21, stream_a 67, stream_b 33, **stream_c 23**. `run_all.py` → ALL PASSED.
 
-## Tuning / confirms
-- no_go patterns are conservative DRAFTS — ratify with the clinical-question confirm
-  (the screen currently kills individualised-clinical asks outright).
-- rubric thresholds/weights and base-risk floors are starting values to calibrate
-  on real volume (reply base risk lowered 0.40→0.25 so clean replies can surface).
+## §8 "done when" — status
 
-## Next
-- Stream E (Floor-1 publishing surfaces) consumes surfaced content_items;
-  Stream F (reactive lanes/fast-lane) routes them and adds the SLA/cap/approval card.
+- [x] an admin can add a customer, mark one former, and set a product to building with a description
+  line — verified.
+- [x] an agent proposal sits in the inbox until approved — verified (approve applies+audits; reject
+  leaves canon untouched; an agent cannot approve).
+- [x] no agent can write a table — verified at the app layer (canon writes require admin; an agent's
+  only path is a proposal) AND backed by the DB grant in 0001_init.sql. *The DB-level refusal itself
+  is PENDING Track 0 (no live Postgres to run `INSERT` as crew_agent against).*
 
-## UPDATE — confirms resolved (§8)
-- Clinical boundary settled: **no clinical/health advice** — the no-go screen kills
-  clinical/health-advice asks outright (no redirect). canon/no_go.md updated.
-- Business hours now **[8, 19]** (08:00–19:00 WAT), Mon–Fri, in sources.yaml.
-- Platform set = all four; scan sources stay LinkedIn/X for mentions (IG/FB are publish
-  surfaces, thin public read); revisit if IG/FB mention-scanning is wanted.
+## Flagged / PENDING (not silently skipped)
+
+- **The Next.js UI is PENDING Track 0.** What exists is the console's domain logic (auth, roles,
+  canon CRUD, proposal inbox) — the substance the UI calls. The pages, the emailed-link delivery
+  (needs the verified sender from Track 0/§T0), and the live Postgres are not built. The Python
+  `console/` layer is where the rules live and are tested; a Next.js layer calls the same rules
+  (or reimplements them talking to Postgres as `crew_admin`).
+- **Awareness days / campaigns / consent editing** are implemented as domain functions but have no
+  UI yet (same PENDING as above).
+- Emailed sign-in link delivery depends on the SPF/DKIM sender in Track 0 — the token issue/verify
+  logic is done; the actual email send is not.

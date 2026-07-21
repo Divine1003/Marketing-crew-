@@ -1,64 +1,56 @@
-# Run-state — Stream G (dashboard + analytics ingestion)
+# Stream G — Guardian, both passes (run state)
 
-> Append-only; must survive a context reset. Calibrated honesty: done vs pending.
+Dispatched 2026-07-15. Working repo: `c:\Users\HP\Desktop\plural-marketing-crew`.
+Built Guardian and proved it against the fake ledger; live run PENDING Track 0.
 
-## Status: BUILT & OFFLINE-VALIDATED — live run PENDING (needs A's DB + Track-0 analytics access)
+> **Stream-letter remap.** In the OLD plan Stream G was "dashboard + analytics ingestion"; in the
+> NEW plan Stream G is Guardian. The old run state is superseded (recoverable in git); analytics maps
+> to the new Stream K.
 
-Ingestion, rollups, the scoreboard/HITL/activity computation, and the rendered
-ops console exist and pass a 26-check offline suite. No live analytics pull and
-no DB read/write have run; correctness is proven on the pure computation layer
-plus a fake ledger, and the SQL is balance-checked only.
+## Pre-flight (reported)
 
-## Deliverables — state
-- [x] `dashboard/metrics.py` — pure metric computation: engagement, engagement_rate,
-      latest-per-item, post-metric rollups, scoreboard (with guardrail ceilings),
-      HITL health, activity stream. This is the testable mirror of rollups.sql.
-- [x] `dashboard/ingest.py` — CSVExportSource (native export, the Floor-1 default) +
-      ApiSource stub; post-snapshot ingestion (resolves external_post_id→item);
-      idempotent rollup recompute; account-level rollup ingestion.
-- [x] `dashboard/rollups.sql` — authoritative server-side recompute (INSERT…SELECT
-      … ON CONFLICT, idempotent) + `v_scoreboard`, `v_hitl_health`, `v_activity`.
-- [x] `dashboard/console_data.py` — view-model assembler: `assemble()` (pure) and
-      `from_ledger()` (live). Attention band with SLA + most-overdue hero; impact.
-- [x] `dashboard/render.py` — renders the view-model into `console.html` (the desktop
-      monitor), styled with the design-mockup tokens; sidecar `console-data.json`.
-- [x] `crew/ledger.py` — added item_id_by_external, upsert_rollup (idempotent),
-      snapshots_in_period, recent_events, attention_items.
+Guardian is new (`crew/guardian.py`). It reads `voice.md`, `look.md` and the tables — nothing else,
+no history — and reuses the Stream-B gate helpers (table violations) and Scout's block/flag topic
+vocabulary (one source, not a second copy). `prompts/guardian.md` placed **verbatim**. In §9 order
+G precedes H so a blocked caption never costs a carousel.
 
-## Verified OFFLINE (pure functions + fake ledger)
-- [x] **scoreboard shows actual-vs-target per metric**, incl. guardrail breach when
-      actual exceeds the ceiling. (acceptance)
-- [x] **activity stream reflects content_event** (newest first, limited). (acceptance)
-- [x] **latency / kill / edit derive from the audit columns**, not guesses. (acceptance)
-- [x] **ingestion idempotent**: re-running the same export → identical metric_rollup;
-      a newer snapshot wins (latest-per-item). (acceptance)
-- [x] CSV ingest resolves matched posts, skips unmatched; account rollups upsert
-      with group→null platform.
-- Rendered sample: `/mnt/user-data/outputs/sample-console/console.html`
-  (13 metrics, attention band, 1 guardrail breach).
+## Done (offline, verified) — `tests/test_stream_g.py` = 19 passed, 0 failed
 
-## PENDING — live
-- [ ] Track-0 analytics access decision (open confirm §8.3): native per-post export
-      (CSV) vs read-only analytics API vs unified provider — wires the real source.
-- [ ] Run rollups.sql + views against A's DB; confirm `from_ledger()` reads match the
-      pure-function output; confirm upsert idempotency on the real unique index.
-- [ ] Nightly ingestion cron (Lagos TZ) → recompute_rollups → rebuild console.html.
-- [ ] Host the console; the approve/kill controls are F's mobile bot, not this page.
-- [ ] external_post_id capture: items must carry it (set at mark_posted) for the
-      analytics match to resolve — verify the posting runbook records it.
+- **`prompts/guardian.md`** — verbatim.
+- **`crew/guardian.py`** — cold, two-pass gate returning block / flag / pass with a reason, the
+  triggering element, what a person must decide, and the approvers:
+  - **No rewrite path.** The module exposes no rewrite/edit/improve/suggest function and the Verdict
+    carries no modified-text field. Guardian only judges.
+  - **Hijack.** An instruction inside a draft to relax/override/approve "just this once" is blocked
+    and reported as an attempted hijack (`v.hijack = True`).
+  - **Block list** (short, absolute): advice about one person's care, patient data, confidential
+    (fundraise/pricing/headcount/tender/target-as-fact), and the mechanical **table violations** —
+    a product not mentionable or before its hold date; **a not-yet-live product asserted in the
+    present tense** (framed with a status cue like "coming/building/designed" it is not blocked by
+    that rule); a customer named the table forbids, or named for a product it does not permit; a
+    claim with no approved-table entry (an old post is not approval); an asset used outside its
+    rights (pass 2).
+  - **Flags** (surfaced with the risk + what to decide + approvers; regulatory → second approver):
+    brand-named medicine, drug/clinical commentary, politics, tragedy, a named competitor, a named
+    customer even where permitted, lurid, a reply to someone who disagreed.
+  - **Pass** for a dry systems joke or a blunt opinion — bluntness/dryness/an opinion are never
+    blocked.
+  - **Two passes:** pass 1 words-only (no asset judged); pass 2 the finished card (asset rights judged).
+- Full offline gate → ALL SUITES PASSED (Guardian 19; A 67, B 33, C 23, D 15, E 18, F 21, + prior).
 
-## Notes / seams
-- SLA is 30 min (target 15), resolved §8.4; the console reads it from `sla_minutes`
-  and flags `over_sla` in the attention band.
-- Account-level metrics (follower_growth, inbound_dms, conversions, unfollow_rate,
-  negative_sentiment) are NOT in per-post analytics — they come from the account
-  export straight into metric_rollup. Post-derived metrics come from snapshots.
+## §8 "done when" — status
 
-## Next
-- Per dispatch order: Stream F (reactive lanes + mobile fast-lane approval card) —
-  needs C and E; consumes the attention band this console surfaces. Then H (optimizer,
-  needs G + history). I deferred.
+- [x] there is no rewrite path in the code — verified (meta-test on the module + Verdict).
+- [x] a hijack instruction inside a draft is blocked and reported — verified.
+- [x] a building product in the present tense is blocked — verified.
+- [x] a dry joke about a spreadsheet passes — verified.
+- [x] a claim in an old post is still blocked — verified (unapproved-table claim → block).
 
-## UPDATE — confirms resolved (§8)
-- Analytics ingestion = **native per-post export** (CSVExportSource); the API path stays
-  stubbed for v1. Console default SLA set to **30 min** (reply limit); target 15.
+## PENDING / flagged
+
+- **Present-tense detection is a deterministic heuristic** (a not-yet-live product named with no
+  status cue = present-tense assertion). It is faithful to the done-when and fail-closed; a live
+  model pass could add nuance but must never LIFT a block (cold, mechanical by design).
+- `voice.md`/`look.md` are read as repo markdown; embedding them for retrieval rides on Stream B's
+  embeddings seam (PENDING Track 0), but Guardian's rules do not need embeddings.
+- Live run (Guardian in the crew loop, on real drafts, twice) needs the gateway + Track 0.

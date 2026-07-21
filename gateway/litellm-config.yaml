@@ -21,7 +21,14 @@ model_list:
 
   - model_name: crew-draft
     litellm_params:
-      model: anthropic/claude-sonnet-4-6
+      model: anthropic/claude-sonnet-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # ── vision — Art Director's candidate check + Guardian's card pass (decisions.md §5) ──
+  # Same gateway, a Claude model with vision; no new provider.
+  - model_name: crew-vision
+    litellm_params:
+      model: anthropic/claude-sonnet-5
       api_key: os.environ/ANTHROPIC_API_KEY
 
   # ── high-volume / low-stakes — Claude in v1; candidates for cheap models later ──

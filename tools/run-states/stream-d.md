@@ -1,51 +1,53 @@
-# Run-state — Stream D (content pipeline)
+# Stream D — Scout (run state)
 
-> Append-only; must survive a context reset. Calibrated honesty: done vs pending.
+Dispatched 2026-07-15 (parallel with E). Working repo: `c:\Users\HP\Desktop\plural-marketing-crew`.
+Built Scout's deterministic spine and proved it against the fake ledger; live fetch + DB PENDING Track 0.
 
-## Status: BUILT & OFFLINE-VALIDATED — live run PENDING (needs A's DB + real image-gen)
+> **Stream-letter remap.** In the OLD plan Stream D was "content pipeline"; in the NEW plan Stream D
+> is Scout. The old content-pipeline run state is superseded (recoverable in git); that work maps to
+> the new Editor/pipeline streams (F+).
 
-Caption + media + pack assembly exist and pass a 17-check offline suite (Pillow
-present, so media dimensions are verified on real files). Model calls are mocked;
-real image generation is a stub.
+## Pre-flight (reported)
 
-## Deliverables — state
-- [x] `pipeline/specs.yaml` — per-platform caption limits, link placement, and exact
-      media dimensions; `media.name` → content_media.platform_spec.
-- [x] `pipeline/caption.py` — per-platform final captions via the draft model role;
-      enforces char limit and the link rule (X/LinkedIn/IG: no body link → placement
-      set; Facebook: body link kept).
-- [x] `pipeline/media.py` — spec lookup, exact-dimension placeholder generation,
-      cover-resize+center-crop, and dimension validation (Pillow). Video deferred.
-- [x] `pipeline/pack.py` — weekly pack assembler: captions + sized media + ledger
-      writes (`add_media`, `set_draft`) + staging index (CSV+JSON) in scheduling order.
-- [x] `crew/ledger.py` — added `set_draft()` so the pipeline writes caption/link onto
-      a content_item (stays 'drafted').
+The scanner already exists (`scanner/`: no_go screen, classify, score) and is green — it is Scout's
+collection/scoring tool, not Scout. Scout LAYERS the new three-state gate + labelling + bandwagon on
+top. `crew/scout.py` is new. `prompts/scout.md` placed **verbatim** (no additions/removals).
 
-## Verified OFFLINE (mock model + Pillow)
-- [x] caption: X trimmed to ≤280; LinkedIn/X strip body links (placement
-      first_comment); Instagram → bio; Facebook keeps body link. **Acceptance: link
-      placement set per platform.**
-- [x] media: default specs resolve; generated + resized assets match spec dims
-      exactly; validation catches mismatch. **Acceptance: media match platform specs.**
-- [x] pack: index 1:1 with requests, ordered by scheduled_for; per-platform link
-      placement; content_media written with platform_spec; caption written back;
-      on-disk media validates against spec; index files emitted. **Acceptance:
-      pack index 1:1 with content_items.**
+## Done (offline, verified) — `tests/test_stream_d.py` = 15 passed, 0 failed
 
-## PENDING — live
-- [ ] Real image generation: implement the generator hook (image API / GPU-burst
-      tier) behind `media.ensure_media` — placeholder swaps out, dimensions stay enforced.
-- [ ] Real draft model: run captions through the live gateway (Stream B) with the
-      seeded brand-voice canon, not a mock.
-- [ ] Run against A's DB: confirm content_media rows + content_item caption/link
-      updates persist; pack index matches content_item rows 1:1 in the DB.
-- [ ] Video assembly from Drive footage — deferred (OpenCV/FFmpeg microservice).
+- **`prompts/scout.md`** — verbatim.
+- **`crew/scout.py`** — deterministic gate → sort → bandwagon → surface, following the prompt:
+  - **Three-state gate.** Reconciliation: under the new plan most old no-go *kills* become **flags**.
+    Only advice about one person's care is a hard BLOCK; confidential material and identifiable-patient
+    data are the other blocks. Drug/treatment claims, NAFDAC/PCN-adjacent advertising, politics,
+    tragedy, a named competitor/customer, and a brand-named medicine all FLAG (with the risk written
+    on them; regulatory ones mark `second_approver_required`). **This is where the NAFDAC/PCN rule
+    from the retired `no_go.md` now lives** (mapped from `no_go.nafdac_pcn_advertising_rules`).
+  - **Brand vs ingredient:** a medicine named by brand (Ozempic) flags; the active ingredient alone
+    (semaglutide) does not.
+  - **Sort:** trend / reply / event / research_lead / nothing. A **research lead is parked** —
+    logged, never surfaced, never pings a person.
+  - **Bandwagon:** a point of view with no "what do we know that the timeline does not" answer never
+    surfaces (drop_reason below_bar).
+  - **Worth-acting-until** from the table (breaking 4h / hashtag 24h / policy 7d / evergreen none).
+  - Writes `scan_item` (records the rule on a block) and surfaces `content_item` candidates. **Never
+    writes canon, never writes anything postable.**
+- **Migration `0002_scout.sql`** — adds the `scan_item` table §7 deferred to Scout (gate_state +
+  drop_reason + no_go_hit + the block-needs-reason CHECK), plus `content_item.origin_scan_id`.
+- Fake ledger gained `log_scan_item`. Full offline gate → ALL SUITES PASSED.
 
-## Notes
-- Caption limits in specs.yaml are current-ish defaults; verify per account.
-- The staging index (CSV/JSON) is the Floor-1 human source of truth; Stream E turns
-  it into the review→native-composer runbook surface.
+## §8 "done when" — status
 
-## Next
-- Stream E (Floor-1 publishing loop) consumes the pack index; Stream F adds the
-  reactive fast lane that fast-tracks surfaced trend/reply items into this pipeline.
+- [x] a blocked item never surfaces and records its rule — verified (scan_item logs the rule).
+- [x] a trending drug topic surfaces as a flag with a risk note — verified.
+- [x] a brand name flags and an active ingredient does not — verified.
+- [x] a point of view with no bandwagon answer never surfaces — verified.
+- [x] research leads never ping a person — verified (parked).
+
+## PENDING / flagged
+
+- **Live collection** (RSS/scrape/cheap read APIs, robots.txt + rate limits) is not built — needs
+  network + Track 0. Scout's gate/sort/label/bandwagon logic is proven on supplied items.
+- The **LLM-scored nuance** (author mood, reach, opening type) and the tiered clock (07:00–22:00,
+  weekends) are the model + scheduler layer; the deterministic gate + bandwagon are what's tested.
+- `0002_scout.sql` verified structurally; applying it to a live Postgres is PENDING Track 0.

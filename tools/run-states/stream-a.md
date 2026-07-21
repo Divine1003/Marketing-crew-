@@ -1,69 +1,73 @@
-# Run-state — Stream A (spine & ledger)
+# Stream A — Database, canon, corpus, Drive sync (run state)
 
-> Externalized run-state. Append-only; must survive a context reset.
-> Calibrated honesty: record what is actually done vs pending, never "as-completed."
+Dispatched 2026-07-15. Working repo: `c:\Users\HP\Desktop\plural-marketing-crew`.
+Reconciliation resolved in the dispatch (no re-asking): rewrite the schema to plan §7 in place,
+no existing ledger, seed claims into the table, retire superseded canon, build/test against the
+fake ledger (Track 0 unprovisioned).
 
-## Status: BUILT & DRY-RUN-VALIDATED — live apply PENDING (needs DB from Track-0)
+> This supersedes the OLD Stream A run state from the retired A–H build.
 
-All Stream-A code exists and the no-DB pipeline runs clean. The live
-acceptance criteria cannot be ticked until a Postgres+pgvector instance exists
-(Track-0). Nothing here has been run against a real database.
+## Done (offline, verified) — `tests/test_stream_a.py` = 67 passed, 0 failed
 
-## Deliverables — state
-- [x] `db/migrations/0001_init.sql` — canonical ledger DDL (all tables, enums,
-      indexes, trigger, brand seed).
-- [x] `db/schema.sql` — generated snapshot of 0001 (reference/diffing).
-- [x] `db/migrate.py` — forward-only runner; tracks applied files + checksums in
-      `schema_migration`; `--dry-run` / `--status`.
-- [x] `db/conn.py` — env-driven DSN (`DATABASE_URL` or `PG*`).
-- [x] `db/seed.py` — seeds brand; loads canon (embedded, versioned re-seed);
-      loads targets. `--dry-run` exercises parse/validate/embed with no DB.
-- [x] `crew/embeddings.py` — pluggable embedder; gateway provider + deterministic
-      offline provider (default) so seeding runs network-free.
-- [x] `canon/` — voice.md, no_go.md, locked_decisions.md, targets.yaml (drafts,
-      human-owned).
+- **Schema → plan §7, exact.** `db/migrations/0001_init.sql` rewritten in place (S0 version
+  recoverable in git). All 10 §7 enums; all §7 tables (product, customer, customer_consent as
+  per-scope grants, customer_product, approved_claim, asset, campaign, calendar_event, approver,
+  canon_proposal, research_brief, suggestion, review_feedback, lead, rota, proposal); content_item
+  with all ~24 §7 columns; content_media with alt_text + slide_index; target with `audience NOT NULL`.
+  Roles `crew_admin`/`crew_agent` with canon writes granted-then-revoked. Idempotent by construction.
+- **Drive folder → rights.** `db/drive_rights.py`: cleared/needs-release/raw map to rights;
+  anything outside a known folder → `unknown` → unreachable. `asset_reachable` also blocks a
+  person-showing asset without a release.
+- **Claim seeding.** `db/seed_claims.py` parses `canon/approved_claims.md` (PC→platform, WC→world;
+  CC customer-claims returned separately, not silently dropped). **Every seeded row lands
+  `active=false`** — the file says nothing is approved yet, and agents propose / admins approve.
+  Guardian therefore blocks every claim until a human flips `active` in the console. Fail closed.
+- **Fake ledger + fixtures → §7.** `tests/fakes/ledger.py` + `tests/fixtures/fixtures.py` reshaped:
+  the hard cases (mentionable/unmentionable/building/designed products; nameable / undescribable /
+  describable-not-nameable / two-product / former customers; cleared/unknown/generated/person-no-
+  release assets; active/pending/expired/nonexistent claims). "A customer with may_name false cannot
+  be named by any code path" is demonstrated by the fail-closed `may_name`/`may_name_for_product`
+  guards (the behaviour Stream B's gates.py will enforce on the real DB).
+- **Superseded canon retired** (reported first, then removed; git-recoverable):
+  - `canon/locked_decisions.md` — the OLD plan's §1; directly contradicts the new canon (reply cap
+    5 vs 8, SLA 15–30 vs 30, Mon–Fri 08–19 weekends-idle vs 07–22 weekends-included, a `brand_id`
+    multi-brand seam the single-brand plan drops). Only reader was the old seed→brand_canon path
+    (dropped by §7).
+  - `canon/no_go.md` — its runtime gate is `scanner/no_go_rules.yaml` (untouched); its policy is now
+    plan §2 (Block/Flag lists) + `decisions.md` §2. **Preserve:** its NAFDAC/PCN advertising-rules
+    detail is NOT captured in the new prose canon — Stream D/G must encode it into Guardian's rules /
+    the claims table. Recorded here so it is not lost.
+- Full offline gate green: run_offline 24, scanner 26, pipeline 17, surfaces 23, dashboard 26,
+  lanes 25, optimizer 21, stream_a 67. `test_contract` (S0) replaced by `test_stream_a` in run_all.
 
-## Verified OFFLINE (in build env, no DB/network)
-- [x] All Python compiles (`py_compile`).
-- [x] `migrate.py --dry-run` discovers 0001 + checksum.
-- [x] `seed.py --dry-run`: parsed **18 canon rows** (locked_decision=10, no_go=7,
-      voice=1), generated **18 embeddings @ dim 1024**, validated **13 target
-      rows** (v1, 2 guardrail) across 5 scopes. Enum validation against the
-      schema's enum sets passed.
-- [x] SQL structural checks: paren-balanced, `$$` even, fix markers present.
+## Non-silent departures from a literal §7 (so nobody re-derives them differently)
 
-## PENDING — live acceptance (run once Track-0 Postgres exists)
-- [ ] `python db/migrate.py` applies 0001; all tables/enums/indexes exist.
-- [ ] hnsw indexes build (depends on pgvector ≥ 0.5.0 — see Track-0).
-- [ ] `python db/seed.py` (with `EMBEDDINGS_PROVIDER=gateway` for real vectors)
-      writes brand + active canon + active targets.
-- [ ] `SELECT count(*) FROM brand_canon WHERE active` = 18; embeddings non-null.
-- [ ] `SELECT count(*) FROM target WHERE active` = 13; the `target_active_uniq`
-      partial index holds (no duplicate active scope/metric/window).
-- [ ] Re-run `seed.py` → versions bump, still exactly one active row per logical
-      doc/target (idempotency check).
+- **[base] columns/enums** content_item/content_media/target need but §7 does not name (id,
+  timestamps, kind, platform, copy, hashtags, link_placement; enums platform/item_kind/link_placement).
+  Tagged `[base]` in the migration.
+- **§7 OMITS tables later streams need** — NOT created here, deferred to their streams:
+  `scan_item` (Stream D / Scout), an audit `content_event` (state-change log), `performance_snapshot`
+  + `metric_rollup` (Stream K), `learned_memory`. `proposal.rollup_id` is a bare uuid until K.
+- **`asset.rights` is `text`** (not an enum) because §7 defines no rights enum; allowed values live
+  in `db/drive_rights.py`.
+- **S0 leftovers `crew/gates.py` + `crew/ledger_interface.py`** describe the S0 schema and are now
+  orphaned (nothing imports them). Left in place for **Stream B** to reconcile (B owns "gate helpers
+  enforced in code"). Flagged, not silently reconciled.
 
-## Schema deltas folded in (flagged, pending live verification)
-- [FIX-1] `content_item.awaiting_review_at` added (approval_seconds now references
-  a real column; content_event stays authoritative).
-- [FIX-2] `target_active_uniq` partial unique index (one active target per
-  brand/platform-or-group/metric/window).
-- [FIX-3] `content_item` CHECK: non-event kinds must carry a platform.
-- [FIX-4] `target.window` → `target.window_kind` (WINDOW is a reserved word; bare
-  use is a syntax risk). **This changes a column name from the original schema.**
-- Added: `brand_canon.slug` + `brand_canon_active_uniq` to support versioned
-  re-seeding (one active row per logical canon doc). Not in the original draft;
-  needed for the seeder's upsert semantics.
+## PENDING — needs Track 0 / later streams (not blockers, per dispatch)
 
-> If you prefer the original column name kept and quoted (`"window"`) over the
-> rename, that's a one-line change — say so and I'll switch it.
+- Apply `0001_init.sql` to a live Postgres; verify `crew_agent` INSERT into a canon table raises;
+  verify re-apply is a no-op. Needs the managed Postgres from Track 0.
+- **Corpus scrape + embed → "the corpus is searchable."** Needs a network scrape + an embeddings
+  provider (Track 0) and the embeddings helper (Stream B). `research_brief.embedding` + hnsw index
+  exist; the ingestion is not built. Deferred, reported — not silently skipped.
+- Load voice.md/look.md for retrieval: they stay as repo markdown (§3); embedding them for agent
+  retrieval rides on the same embeddings seam as the corpus (Stream B).
 
-## Open confirms that touch Stream A content (not structure)
-- Clinical-question boundary → the exact text of `no_go.solicitable_medical_advice`.
-- v1 platform set → whether to keep IG/FB target rows in `targets.yaml`.
-- Target VALUES are draft starters to ratify (structure is settled).
+## Stream A "done when" — status
 
-## Next
-- Track-0 provisions Postgres → run the live acceptance block above.
-- Then Stream B (crew runtime + gateway) — `gateway/litellm-config.yaml` seam is
-  already stubbed; `crew/embeddings.py` can flip to the gateway provider.
+- [x] a Drive file outside a known folder lands with unknown rights and is unreachable — verified offline.
+- [x] a customer with may_name false cannot be named by any code path — fail-closed guards +
+  `may_name` DEFAULT false + role grant; gate functions land in Stream B.
+- [ ] the corpus is searchable — PENDING (needs embeddings provider + scrape).
+- [ ] migration applies + re-applies cleanly on a live DB — PENDING Track 0 (verified structurally).

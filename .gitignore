@@ -5,5 +5,20 @@ __pycache__/
 venv/
 
 pilot/
+pilot.zip
 
 docs/go-live-checklist.md
+
+# Real Telegram token lives here locally — never commit (kept out of the public repo)
+.env.example
+
+# Internal X0 security / recon / infrastructure artifacts — never publish to the public repo
+docs/recon-report.md
+docs/recon-stop-list.md
+docs/public-exposure.md
+docs/secrets-inventory.md
+docs/pilot-harvest.md
+docs/track-0.md
+tools/run-states/recon.md
+tools/run-states/x0.md
+tools/run-states/t0.md

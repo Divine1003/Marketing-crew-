@@ -1,302 +1,343 @@
--- ============================================================================
--- 0001_init.sql — Plural Marketing Crew ledger (Stream A)
--- PostgreSQL 16 + pgvector. Single-brand (Plural Health) with a brand_id seam
--- so multi-brand is an INSERT, not a migration.
+-- db/migrations/0001_init.sql — Stream A. The real ledger, built for the first time.
+-- Postgres 16 + pgvector. Forward-only. IDEMPOTENT (guards on every object).
 --
--- This migration is the CANONICAL schema. db/schema.sql is a generated snapshot
--- of this file for reference/diffing; do not hand-edit the snapshot.
+-- Matches implementation-plan.md §7 exactly for every enum, table and column it names. There is
+-- NO pre-existing ledger to extend (the plan's "on top of the existing ledger" language does not
+-- apply here — resolved in the Stream A dispatch), so content_item / content_media / target are
+-- created in full. This supersedes the S0 schema (recoverable in git history).
 --
--- One spine (content_item) serves all three consumers:
---   • memory     — embedding columns for semantic recall over past work
---   • dashboard  — status + content_event + performance_snapshot
---   • optimizer  — target / metric_rollup + kill/edit signals
+-- Two deliberate, NON-SILENT departures from a literal reading of §7, both recorded in
+-- tools/run-states/stream-a.md:
+--   1. BASE-LEDGER columns/enums §7 does not name but a real content_item/media/target needs
+--      (id, timestamps, kind, platform, copy, link placement). Every one is tagged  -- [base].
+--   2. §7 OMITS tables later streams need (scan_item→D, content_event/audit, performance_snapshot
+--      + metric_rollup→K, learned_memory). Per "match §7 exactly" they are NOT created here; they
+--      are deferred to their own streams and listed in the run state. proposal.rollup_id is
+--      therefore a bare uuid (no FK yet).
 --
--- Embedding dim assumes a 1024-d embedder. Change vector(1024) to match yours
--- (keep it in sync with EMBEDDINGS_DIM in .env / crew/embeddings.py).
---
--- DELTAS from the originally-drafted schema (flagged during the build pass,
--- pending live-DB verification — see tools/run-states/stream-a.md):
---   [FIX-1] content_item.awaiting_review_at added so approval_seconds references
---           a real column (content_event remains the authoritative timeline).
---   [FIX-2] target gets a partial UNIQUE index so two active targets can't
---           collide on (brand, platform, metric, window).
---   [FIX-3] content_item CHECK: non-event kinds must carry a platform.
---   [FIX-4] target."window" -> target.window_kind. WINDOW is a reserved word in
---           PostgreSQL; a bare column named `window` is a syntax risk. Renamed
---           rather than quoted so downstream queries never need to quote it.
--- ============================================================================
+-- Fail-closed everywhere: may_mention / may_name default false, asset.rights defaults 'unknown'
+-- (unreachable), an item is scheduled OR posted never both.
+
+BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pgcrypto;   -- gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;      -- gen_random_uuid()
 
--- ── Enums ───────────────────────────────────────────────────────────────────
--- Wrapped in DO blocks so the migration is re-runnable without erroring on
--- already-existing types (CREATE TYPE has no IF NOT EXISTS).
-DO $$ BEGIN
-  CREATE TYPE platform AS ENUM ('linkedin','x','instagram','facebook');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- ── enums, exactly as §7 lists them ──────────────────────────────────────────
+DO $$ BEGIN CREATE TYPE audience       AS ENUM ('trade','public'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE pillar         AS ENUM ('category_education','point_of_view','proof','product','company'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE gate_state     AS ENUM ('pass','flag','block'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE product_status AS ENUM ('designed','building','live','retired'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE customer_state AS ENUM ('prospect','current','former'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE claim_type     AS ENUM ('platform','world'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE approver_role  AS ENUM ('admin','first','second','viewer'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE review_scope   AS ENUM ('post','words','image'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE item_state     AS ENUM ('drafted','checked','illustrated','cleared','waiting','approved','awaiting_post','posted','measured','sent_back','killed','blocked','expired'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE lead_stage     AS ENUM ('new_dm','looks_like_lead','confirmed','sent_to_crm','not_a_lead'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-DO $$ BEGIN
-  CREATE TYPE item_kind AS ENUM ('scheduled_post','trend_post','reply','event');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- [base] enums content_item needs but §7 does not name (see run state):
+DO $$ BEGIN CREATE TYPE platform       AS ENUM ('linkedin','x','instagram','facebook'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE item_kind      AS ENUM ('scheduled_post','trend_post','reply','event'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE link_placement AS ENUM ('body','first_comment','bio','none'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
-DO $$ BEGIN
-  CREATE TYPE lane AS ENUM ('weekly_batch','fast_lane','digest');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- =============================================================================
+-- CANON  — human-owned. crew_agent gets SELECT only (grants at the foot of file).
+-- =============================================================================
 
-DO $$ BEGIN
-  CREATE TYPE item_status AS ENUM
-    ('drafted','awaiting_review','approved','scheduled','posted','killed','expired');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE source_kind AS ENUM ('research','trend','reply_candidate','event','manual');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE link_placement AS ENUM ('body','first_comment','bio','none');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE verdict AS ENUM ('approve','edit','kill');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE actor_kind AS ENUM ('agent','human','system');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE canon_type AS ENUM ('voice','no_go','approved_claim','locked_decision');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE media_type AS ENUM ('image','video');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE event_action AS ENUM ('speak','attend','exhibit');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE metric_kind AS ENUM ('reach','impressions','engagement_rate','follower_growth',
-                                   'inbound_dms','link_clicks','conversions',
-                                   'unfollow_rate','negative_sentiment');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
-DO $$ BEGIN
-  CREATE TYPE target_window AS ENUM ('weekly','monthly');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-
--- ── Brand (the seam) ────────────────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS brand (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  slug        text UNIQUE NOT NULL,
-  name        text NOT NULL,
-  timezone    text NOT NULL DEFAULT 'Africa/Lagos',
-  created_at  timestamptz NOT NULL DEFAULT now()
+-- status and permission are different questions (may_mention is a separate switch from status).
+CREATE TABLE IF NOT EXISTS product (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name             text NOT NULL,
+  status           product_status NOT NULL,
+  may_mention      boolean NOT NULL DEFAULT false,     -- fail closed: unmentionable until a human says otherwise
+  hold_until       date,                               -- e.g. "in build, launching October"
+  description_line text,                               -- the one line the crew must write within
+  one_liner        text,
+  updated_at       timestamptz NOT NULL DEFAULT now()
 );
 
--- ── Brand canon: voice, no-go list, approved claims, locked decisions ────────
--- Always-loaded / retrieved. Human-owned, version-controlled.
-CREATE TABLE IF NOT EXISTS brand_canon (
-  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id    uuid NOT NULL REFERENCES brand(id),
-  doc_type    canon_type NOT NULL,
-  slug        text NOT NULL,                  -- stable key within (brand, doc_type), e.g. 'no_go.medical_advice'
-  body        text NOT NULL,
-  embedding   vector(1024),
-  version     int  NOT NULL DEFAULT 1,
-  active      boolean NOT NULL DEFAULT true,
-  created_at  timestamptz NOT NULL DEFAULT now()
+-- naming is a master gate; describing-without-naming is its own gate.
+CREATE TABLE IF NOT EXISTS customer (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  legal_name          text NOT NULL,
+  display_name        text,
+  state               customer_state NOT NULL DEFAULT 'prospect',
+  since               date,
+  until               date,
+  may_name            boolean NOT NULL DEFAULT false,  -- fail closed
+  may_describe_unnamed boolean NOT NULL DEFAULT false, -- "a teaching hospital in Abuja" still names them
+  how_agreed          text,
+  evidence_url        text,
+  updated_at          timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS brand_canon_lookup ON brand_canon (brand_id, doc_type) WHERE active;
--- One active row per logical canon doc; re-seeding bumps version + deactivates the old row.
-CREATE UNIQUE INDEX IF NOT EXISTS brand_canon_active_uniq
-  ON brand_canon (brand_id, doc_type, slug) WHERE active;
 
--- ── Raw scan log (green tier; high volume, pre-scoring) ─────────────────────
--- Everything scanned lands here; only surfaced rows become content_item.
-CREATE TABLE IF NOT EXISTS scan_item (
+-- per-scope grants: scope in name|logo|quote|numbers, each granted/revoked with a date.
+CREATE TABLE IF NOT EXISTS customer_consent (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_id  uuid NOT NULL REFERENCES customer(id),
+  scope        text NOT NULL,                          -- name | logo | quote | numbers
+  granted      boolean NOT NULL DEFAULT false,
+  granted_at   timestamptz,
+  revoked_at   timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS customer_product (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id      uuid NOT NULL REFERENCES brand(id),
-  source        text NOT NULL,            -- 'x' | 'linkedin' | 'news:<domain>' | 'events:<site>'
+  customer_id   uuid NOT NULL REFERENCES customer(id),
+  product_id    uuid NOT NULL REFERENCES product(id),
+  since         date,
+  until         date,
+  may_name_this boolean NOT NULL DEFAULT true,
+  UNIQUE (customer_id, product_id)
+);
+
+-- is_approved_claim() is a lookup against this table. No embedding here, on purpose.
+CREATE TABLE IF NOT EXISTS approved_claim (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  text          text NOT NULL,
+  type          claim_type NOT NULL,
+  product_id    uuid REFERENCES product(id),
+  evidence_uri  text,
+  evidence_note text,
   source_url    text,
-  raw           jsonb NOT NULL,
-  classified_as source_kind,
-  relevance     numeric(4,3),
-  risk          numeric(4,3),
-  no_go_hit     text,                      -- which no-go rule killed it, if any
-  surfaced      boolean NOT NULL DEFAULT false,
-  scanned_at    timestamptz NOT NULL DEFAULT now()
+  period_start  date,
+  period_end    date,
+  approved_by   text,
+  approved_at   timestamptz,
+  active        boolean NOT NULL DEFAULT false,        -- fail closed: seeded claims are proposals, not approvals
+  superseded_by uuid REFERENCES approved_claim(id)
 );
-CREATE INDEX IF NOT EXISTS scan_item_recent ON scan_item (brand_id, scanned_at DESC);
-CREATE INDEX IF NOT EXISTS scan_item_triage ON scan_item (brand_id, surfaced, classified_as);
 
--- ── Content item: the ledger spine ──────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS content_item (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id         uuid NOT NULL REFERENCES brand(id),
-  kind             item_kind NOT NULL,
-  platform         platform,                       -- null only for events (enforced below)
-  lane             lane NOT NULL,
-  status           item_status NOT NULL DEFAULT 'drafted',
-  source           source_kind NOT NULL,
-  origin_scan_id   uuid REFERENCES scan_item(id),
-
-  title            text,
-  body             text,                           -- caption / reply text
-  link_url         text,
-  link_place       link_placement NOT NULL DEFAULT 'none',
-  target_post_url  text,                           -- replies: the original post
-
-  relevance        numeric(4,3),
-  risk             numeric(4,3),
-  half_life_hours  numeric(6,2),                   -- freshness decay for fast lane
-
-  scheduled_for    timestamptz,
-  posted_at        timestamptz,
-  external_post_id text,                           -- platform id once live -> analytics match
-
-  reviewed_by      text,
-  awaiting_review_at timestamptz,                  -- [FIX-1] set on -> awaiting_review
-  reviewed_at      timestamptz,
-  verdict          verdict,
-  was_edited       boolean NOT NULL DEFAULT false,
-  kill_reason      text,
-  approval_seconds int,                            -- reviewed_at - awaiting_review_at (HITL health)
-
-  embedding        vector(1024),                   -- semantic recall over past content
-  created_at       timestamptz NOT NULL DEFAULT now(),
-  updated_at       timestamptz NOT NULL DEFAULT now(),
-
-  -- [FIX-3] non-event kinds must name a platform; events may omit it.
-  CONSTRAINT content_item_platform_ck
-    CHECK (kind = 'event' OR platform IS NOT NULL)
-);
-CREATE INDEX IF NOT EXISTS content_status   ON content_item (brand_id, status);
-CREATE INDEX IF NOT EXISTS content_schedule ON content_item (brand_id, platform, scheduled_for);
-CREATE INDEX IF NOT EXISTS content_lane     ON content_item (brand_id, lane, status);
-CREATE INDEX IF NOT EXISTS content_embed    ON content_item USING hnsw (embedding vector_cosine_ops);
-
--- ── Media assets (pre-sized per platform) ───────────────────────────────────
-CREATE TABLE IF NOT EXISTS content_media (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  content_item_id  uuid NOT NULL REFERENCES content_item(id) ON DELETE CASCADE,
-  type             media_type NOT NULL,
-  uri              text NOT NULL,                  -- drive / object-store path
-  platform_spec    text,                           -- e.g. 'ig_portrait_1080x1350'
-  generated        boolean NOT NULL DEFAULT false,
-  created_at       timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS content_media_item ON content_media (content_item_id);
-
--- ── Event detail (kind = 'event') ───────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS event_detail (
-  content_item_id  uuid PRIMARY KEY REFERENCES content_item(id) ON DELETE CASCADE,
-  event_date       date,
-  cfp_deadline     date,
-  reg_deadline     date,
-  location         text,
-  action_type      event_action,
-  est_cost_ngn     numeric(14,2)
-);
-CREATE INDEX IF NOT EXISTS event_deadline ON event_detail (cfp_deadline);
-
--- ── Content event log: full state-transition audit ──────────────────────────
--- Powers the activity stream and EXACT latency / kill / edit metrics.
-CREATE TABLE IF NOT EXISTS content_event (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  content_item_id  uuid NOT NULL REFERENCES content_item(id) ON DELETE CASCADE,
-  event_type       text NOT NULL,   -- drafted|awaiting_review|approved|scheduled|posted|killed|edited|expired
-  actor            actor_kind NOT NULL,
-  actor_id         text,
-  meta             jsonb,
-  at               timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS content_event_item ON content_event (content_item_id, at);
-CREATE INDEX IF NOT EXISTS content_event_type ON content_event (event_type, at DESC);
-
--- ── Performance snapshots (nightly analytics pull; one row per fetch) ────────
-CREATE TABLE IF NOT EXISTS performance_snapshot (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  content_item_id  uuid NOT NULL REFERENCES content_item(id) ON DELETE CASCADE,
-  fetched_at       timestamptz NOT NULL DEFAULT now(),
-  reach            int,
-  impressions      int,
-  likes            int,
-  comments         int,
-  shares           int,
-  saves            int,
-  link_clicks      int,
-  raw              jsonb
-);
-CREATE INDEX IF NOT EXISTS perf_item ON performance_snapshot (content_item_id, fetched_at DESC);
-
--- ── Targets (KPI config; version-controlled, human-owned, agent-readonly) ───
+-- targets never blend audiences.
 CREATE TABLE IF NOT EXISTS target (
-  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id         uuid NOT NULL REFERENCES brand(id),
-  platform         platform,                       -- null = group-level
-  metric           metric_kind NOT NULL,
-  target_value     numeric(14,3) NOT NULL,
-  window_kind      target_window NOT NULL,         -- [FIX-4] renamed from reserved word `window`
-  priority_weight  numeric(4,2) NOT NULL DEFAULT 1.0,
-  is_guardrail     boolean NOT NULL DEFAULT false, -- e.g. unfollow_rate, negative_sentiment
-  version          int NOT NULL DEFAULT 1,
-  effective_from   date NOT NULL DEFAULT current_date,
-  active           boolean NOT NULL DEFAULT true
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  audience    audience NOT NULL,                       -- §7: target gains audience, not null
+  metric      text NOT NULL,          -- [base]
+  window_kind text NOT NULL,          -- [base] weekly|monthly (WINDOW is reserved)
+  value       numeric NOT NULL,       -- [base]
+  updated_at  timestamptz NOT NULL DEFAULT now()  -- [base]
 );
-CREATE INDEX IF NOT EXISTS target_active ON target (brand_id, metric) WHERE active;
--- [FIX-2] at most one active target per (brand, platform-or-group, metric, window).
-CREATE UNIQUE INDEX IF NOT EXISTS target_active_uniq
-  ON target (brand_id, COALESCE(platform::text,'group'), metric, window_kind) WHERE active;
 
--- ── Metric rollups (periodic actuals; dashboard + optimizer read these) ─────
-CREATE TABLE IF NOT EXISTS metric_rollup (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id      uuid NOT NULL REFERENCES brand(id),
-  platform      platform,
-  metric        metric_kind NOT NULL,
-  period_start  date NOT NULL,
-  period_end    date NOT NULL,
-  actual_value  numeric(14,3) NOT NULL,
-  computed_at   timestamptz NOT NULL DEFAULT now()
+CREATE TABLE IF NOT EXISTS campaign (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name         text NOT NULL,
+  objective    text,
+  owner_handle text,                                   -- every campaign has an owner and an end date
+  starts_on    date,
+  ends_on      date,
+  active       boolean NOT NULL DEFAULT true
 );
-CREATE UNIQUE INDEX IF NOT EXISTS metric_rollup_uniq
-  ON metric_rollup (brand_id, COALESCE(platform::text,'group'), metric, period_start, period_end);
 
--- ── Learned / episodic memory (optional; Mem0 may own this, table is the seam) ─
-CREATE TABLE IF NOT EXISTS learned_memory (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  brand_id      uuid NOT NULL REFERENCES brand(id),
-  statement     text NOT NULL,                     -- "carousels outperform single images for us on LinkedIn"
-  evidence      jsonb,                             -- refs to content_item ids / metrics
-  confidence    numeric(4,3),
-  embedding     vector(1024),
-  active        boolean NOT NULL DEFAULT true,
-  created_at    timestamptz NOT NULL DEFAULT now()
+CREATE TABLE IF NOT EXISTS calendar_event (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name         text NOT NULL,
+  date         date NOT NULL,
+  kind         text,
+  audience_hint audience,
+  default_gate gate_state NOT NULL DEFAULT 'flag',     -- awareness days default to flag
+  notes        text
 );
-CREATE INDEX IF NOT EXISTS learned_embed  ON learned_memory USING hnsw (embedding vector_cosine_ops);
-CREATE INDEX IF NOT EXISTS learned_active ON learned_memory (brand_id) WHERE active;
 
--- ── updated_at trigger ──────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
-BEGIN NEW.updated_at = now(); RETURN NEW; END;
-$$ LANGUAGE plpgsql;
+CREATE TABLE IF NOT EXISTS approver (
+  id      uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  handle  text NOT NULL,
+  email   text,
+  role    approver_role NOT NULL,
+  lanes   text[],
+  active  boolean NOT NULL DEFAULT true
+);
 
-DROP TRIGGER IF EXISTS content_item_touch ON content_item;
-CREATE TRIGGER content_item_touch
-  BEFORE UPDATE ON content_item
-  FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+-- a proposal sits here until an admin approves it. Agents may INSERT; only admin resolves.
+CREATE TABLE IF NOT EXISTS canon_proposal (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  target      text NOT NULL,                           -- which table/doc the change is for
+  diff        text NOT NULL,
+  proposed_by text,
+  rationale   text,
+  status      text NOT NULL DEFAULT 'pending',
+  reviewed_by text,
+  reviewed_at timestamptz
+);
 
--- ── Seed the single brand ───────────────────────────────────────────────────
-INSERT INTO brand (slug, name) VALUES ('plural-health','Plural Health')
-  ON CONFLICT (slug) DO NOTHING;
+CREATE TABLE IF NOT EXISTS rota (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  weekend_of date NOT NULL,
+  handle     text NOT NULL,
+  role       approver_role NOT NULL
+);
 
--- ── Notes ───────────────────────────────────────────────────────────────────
--- • Daily reply cap and per-platform posting caps are enforced in app logic,
---   not the schema (query content_item by lane/platform/posted_at for the day).
--- • approval_seconds is denormalized for fast HITL dashboards; the authoritative
---   timeline always lives in content_event.
--- • For multi-brand later: add brand rows, scope every query by brand_id, and
---   add a brand switcher in the console. No schema change required.
+-- =============================================================================
+-- LEDGER — agents read and write.
+-- =============================================================================
+
+-- asset: rights defaults 'unknown' (unreachable). folder_class maps to rights on Drive sync.
+CREATE TABLE IF NOT EXISTS asset (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  drive_file_id  text,
+  uri            text,
+  type           text,                                 -- image | video | ...
+  folder_class   text,                                 -- cleared | needs_release | raw (from the Drive folder)
+  rights         text NOT NULL DEFAULT 'unknown',      -- cleared | needs_release | raw | generated | unknown
+  people_visible boolean NOT NULL DEFAULT false,
+  release_on_file boolean NOT NULL DEFAULT false,
+  expiry         date,
+  tags           jsonb,
+  indexed_at     timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS research_brief (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  week_start date NOT NULL,
+  body       text,
+  embedding  vector(1024)
+);
+
+CREATE TABLE IF NOT EXISTS suggestion (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  brief_id   uuid REFERENCES research_brief(id),
+  observation text,
+  so_what    text,
+  pillar     pillar,
+  audience   audience,
+  why_now    text,
+  source_url text,
+  conviction text,
+  gap_note   text,
+  status     text NOT NULL DEFAULT 'proposed'
+);
+
+-- the spine. §7 lists the columns content_item "gains"; the [base] ones make it a real table.
+CREATE TABLE IF NOT EXISTS content_item (
+  id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- [base]
+  kind                     item_kind,               -- [base]
+  platform                 platform,                -- [base]
+  copy                     text,                    -- [base] the finished words
+  hashtags                 text,                    -- [base]
+  link_placement           link_placement NOT NULL DEFAULT 'none',       -- [base]
+  created_at               timestamptz NOT NULL DEFAULT now(),           -- [base]
+  updated_at               timestamptz NOT NULL DEFAULT now(),           -- [base]
+  -- §7 content_item gains:
+  audience                 audience,
+  pillar                   pillar,
+  suggestion_id            uuid REFERENCES suggestion(id),
+  product_id               uuid REFERENCES product(id),
+  customer_id              uuid REFERENCES customer(id),
+  campaign_id              uuid REFERENCES campaign(id),
+  why_now                  text,
+  expires_at               timestamptz,
+  evergreen                boolean NOT NULL DEFAULT false,
+  gate_state               gate_state,
+  risk_note                text,
+  risk_class               text,
+  approver_handle          text,
+  second_approver_handle   text,
+  second_approver_required boolean NOT NULL DEFAULT false,
+  opened_at                timestamptz,
+  state                    item_state NOT NULL DEFAULT 'drafted',
+  scheduled_for            timestamptz,
+  posted_url               text,
+  external_post_id         text,
+  posted_at                timestamptz,
+  link_pending             boolean NOT NULL DEFAULT false,
+  resolve_attempts         integer NOT NULL DEFAULT 0,
+  revision_count           integer NOT NULL DEFAULT 0,
+  -- an item is scheduled OR posted, never both
+  CONSTRAINT content_item_schedule_xor_post
+    CHECK (NOT (scheduled_for IS NOT NULL AND posted_url IS NOT NULL))
+);
+
+-- one row per carousel slide (addressable so slide 3 regenerates alone). §7: gains alt_text, slide_index.
+CREATE TABLE IF NOT EXISTS content_media (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- [base]
+  content_item_id uuid NOT NULL REFERENCES content_item(id) ON DELETE CASCADE,  -- [base]
+  asset_id        uuid REFERENCES asset(id),                    -- [base]
+  slide_index     integer NOT NULL DEFAULT 0,
+  alt_text        text,
+  UNIQUE (content_item_id, slide_index)
+);
+
+-- feedback is scoped, or it teaches nothing.
+CREATE TABLE IF NOT EXISTS review_feedback (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  content_item_id uuid NOT NULL REFERENCES content_item(id) ON DELETE CASCADE,
+  scope           review_scope NOT NULL,
+  slide_index     integer,
+  verdict         text,
+  reason          text,
+  note            text,
+  drive_ref       text,
+  actor_handle    text,
+  at              timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS lead (
+  id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  platform               text,
+  handle                 text,
+  first_message_at       timestamptz,
+  source_content_item_id uuid REFERENCES content_item(id),
+  stage                  lead_stage NOT NULL DEFAULT 'new_dm',
+  conversation           jsonb,
+  confirmed_by           text,
+  confirmed_at           timestamptz,
+  crm_ref                text,
+  deleted_at             timestamptz            -- a deletion request is a query, not an excavation
+);
+
+CREATE TABLE IF NOT EXISTS proposal (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  week_start  date NOT NULL,
+  hypothesis  text,
+  metric      text,
+  audience    audience,
+  target_id   uuid REFERENCES target(id),
+  rollup_id   uuid,                          -- no metric_rollup table yet (deferred to Stream K)
+  status      text NOT NULL DEFAULT 'proposed',
+  approved_by text,
+  approved_at timestamptz,
+  applied_at  timestamptz,
+  result_note text
+);
+
+-- ── indexes ──────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_content_item_state    ON content_item(state);
+CREATE INDEX IF NOT EXISTS idx_content_item_audience ON content_item(audience);
+CREATE INDEX IF NOT EXISTS idx_content_media_item    ON content_media(content_item_id);
+CREATE INDEX IF NOT EXISTS idx_review_feedback_item  ON review_feedback(content_item_id);
+CREATE INDEX IF NOT EXISTS idx_customer_consent_cust ON customer_consent(customer_id);
+CREATE INDEX IF NOT EXISTS idx_customer_product_cust ON customer_product(customer_id);
+CREATE INDEX IF NOT EXISTS idx_approved_claim_active ON approved_claim(active);
+CREATE INDEX IF NOT EXISTS idx_asset_folder_class    ON asset(folder_class);
+CREATE INDEX IF NOT EXISTS idx_suggestion_brief      ON suggestion(brief_id);
+CREATE INDEX IF NOT EXISTS idx_lead_stage            ON lead(stage);
+CREATE INDEX IF NOT EXISTS idx_research_brief_embed  ON research_brief USING hnsw (embedding vector_cosine_ops);
+
+-- =============================================================================
+-- ROLES — "agents propose, only an admin writes canon" becomes a permission.
+-- =============================================================================
+DO $$ BEGIN CREATE ROLE crew_admin; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE ROLE crew_agent; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+GRANT ALL ON ALL TABLES    IN SCHEMA public TO crew_admin;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO crew_admin;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO crew_admin;
+
+-- canon: read only.
+GRANT SELECT ON
+  product, customer, customer_consent, customer_product, approved_claim,
+  target, campaign, calendar_event, approver, rota
+TO crew_agent;
+
+-- ledger: read/write. Agents also INSERT proposals (they propose, they don't resolve).
+GRANT SELECT, INSERT, UPDATE ON
+  content_item, content_media, review_feedback, suggestion, research_brief,
+  asset, lead, proposal, canon_proposal
+TO crew_agent;
+
+-- belt and braces: no write on any canon table, even if a blanket grant is added later.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON
+  product, customer, customer_consent, customer_product, approved_claim,
+  target, campaign, calendar_event, approver, rota
+FROM crew_agent;
+
+COMMIT;

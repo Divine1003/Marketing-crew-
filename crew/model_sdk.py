@@ -37,17 +37,26 @@ class AgentSDKClient:
         self._options_cls = options_cls
 
     def complete(self, role: str, messages: list[dict], system: str | None = None,
-                 tools: list[dict] | None = None, options=None) -> _Resp:
+                 tools: list[dict] | None = None, options=None, *,
+                 allowed_tools: list[str] | None = None, max_turns: int = 8,
+                 permission_mode: str | None = None) -> _Resp:
+        # allowed_tools defaults to [] so every existing caller (e.g. Editor's caption) keeps NO tool
+        # access, exactly as before. A caller that needs real tools — Researcher's web research — opts
+        # in explicitly by passing allowed_tools=["WebSearch", "WebFetch"].
         prompt = self._flatten(messages)
-        text = asyncio.run(self._run(prompt, system))
+        text = asyncio.run(self._run(prompt, system, allowed_tools=allowed_tools or [],
+                                     max_turns=max_turns, permission_mode=permission_mode))
         return _Resp(text=text)
 
     # ── internals ─────────────────────────────────────────────────────────────
-    async def _run(self, prompt: str, system: str | None) -> str:
+    async def _run(self, prompt: str, system: str | None, *, allowed_tools: list[str],
+                   max_turns: int, permission_mode: str | None) -> str:
         query, Options = self._load()
         opts = None
         if Options is not None:
-            kwargs = {"system_prompt": system, "max_turns": 8, "allowed_tools": []}
+            kwargs = {"system_prompt": system, "max_turns": max_turns, "allowed_tools": allowed_tools}
+            if permission_mode:
+                kwargs["permission_mode"] = permission_mode
             if self._model:
                 kwargs["model"] = self._model
             opts = Options(**kwargs)

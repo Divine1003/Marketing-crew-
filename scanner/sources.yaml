@@ -13,8 +13,8 @@
 
 settings:
   timezone: Africa/Lagos
-  business_hours: [8, 19]          # 08:00–19:00 WAT (confirm §8.4); start inclusive, end exclusive
-  business_days: [mon, tue, wed, thu, fri]
+  business_hours: [7, 22]          # 07:00-22:00 WAT (canon/decisions.md §3); start inclusive, end exclusive
+  business_days: [mon, tue, wed, thu, fri, sat, sun]   # weekends included (canon/decisions.md §3)
   primary_platform: linkedin       # default surface for platform-agnostic trends
   # competitors: SINGLE SOURCE OF TRUTH is canon/brand.yaml (grouped per product line).
   # The scanner's classify + competitor no-go rule load them from there — do not duplicate

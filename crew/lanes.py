@@ -21,9 +21,9 @@ from variation import too_similar
 
 @dataclass
 class LaneConfig:
-    daily_reply_cap: int = 5          # confirm §8.4 (ratified)
+    daily_reply_cap: int = 8          # canon/decisions.md §3 (ratified)
     variation_threshold: float = 0.6
-    sla_minutes: int = 30             # reply SLA hard limit (confirm §8.4)
+    sla_minutes: int = 30             # reply SLA hard limit — canon/decisions.md §3
     sla_target_minutes: int = 15      # aim to reply within 15; escalate past 30
 
 
@@ -96,10 +96,16 @@ def route(item: dict, *, ledger, brand_id: str, now: datetime | None = None,
 
         draft = drafter("reply", item)
 
-        # no-go screen on the DRAFT too
-        if screen and (hit := screen.check(draft)):
-            ledger.review(item_id, verdict="kill", reviewed_by="screen", kill_reason=f"no-go:{hit}")
-            return RouteResult(item_id, "fast_lane", "blocked_screen", reason=f"draft no-go:{hit}")
+        # no-go + claims-accuracy screen on the DRAFT too
+        if screen:
+            if hit := screen.check(draft):
+                ledger.review(item_id, verdict="kill", reviewed_by="screen", kill_reason=f"no-go:{hit}")
+                return RouteResult(item_id, "fast_lane", "blocked_screen", reason=f"draft no-go:{hit}")
+            claims = screen.unapproved_claims(draft) if hasattr(screen, "unapproved_claims") else []
+            if claims:
+                ids = ",".join(c["id"] for c in claims)
+                ledger.review(item_id, verdict="kill", reviewed_by="screen", kill_reason=f"claim:{ids}")
+                return RouteResult(item_id, "fast_lane", "blocked_screen", reason=f"draft unapproved claim:{ids}")
 
         # variation — don't fire near-duplicate replies
         if too_similar(draft, list(recent_replies), cfg.variation_threshold):

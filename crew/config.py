@@ -21,11 +21,23 @@ GATEWAY_BASE_URL = os.environ.get("ANTHROPIC_BASE_URL", "http://localhost:4000")
 GATEWAY_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "sk-noauth")
 ANTHROPIC_VERSION = "2023-06-01"
 
+# Model tiers (env-overridable gateway aliases).
+_JUDGE  = os.environ.get("MODEL_JUDGE",  "crew-judge")     # strongest available
+_DRAFT  = os.environ.get("MODEL_DRAFT",  "crew-draft")     # strong general model
+_SCAN   = os.environ.get("MODEL_SCAN",   "crew-scan")      # cheap, high-volume
+_VISION = os.environ.get("MODEL_VISION", "crew-vision")    # Claude vision, same gateway
+
 # Logical role -> gateway alias. Roles are stable; the alias they point at is not.
+# The three tiers (judge/draft/scan) are kept for existing callers; the decisions.md §5 agent
+# roles map onto them, so every model call is routed by the routing table rather than ad hoc.
 ROLE_ALIASES = {
-    "judge": os.environ.get("MODEL_JUDGE", "crew-judge"),   # decisions, scoring rationale
-    "draft": os.environ.get("MODEL_DRAFT", "crew-draft"),   # caption / reply drafting
-    "scan":  os.environ.get("MODEL_SCAN",  "crew-scan"),    # high-volume classify (cheap later)
+    # tiers
+    "judge": _JUDGE, "draft": _DRAFT, "scan": _SCAN, "vision": _VISION,
+    # decisions.md §5 routing table — agent role -> tier
+    "guardian":     _JUDGE,   "analyst":  _JUDGE,                     # the gate must not be cheap
+    "researcher":   _DRAFT,   "editor":   _DRAFT,   "responder": _DRAFT,   # writing and reasoning
+    "scout":        _SCAN,                                            # high volume, low stakes
+    "art_director": _VISION,                                          # Art Director + Guardian card pass
 }
 
 TIMEZONE = os.environ.get("CREW_TZ", "Africa/Lagos")
@@ -44,9 +56,10 @@ class Capabilities:
 # Per-alias capability registry. Keyed by the gateway alias string.
 # v1: all aliases point at Claude, so all support caching/thinking.
 CAPABILITIES: dict[str, Capabilities] = {
-    "crew-judge": Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=True),
-    "crew-draft": Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=False),
-    "crew-scan":  Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=False),
+    "crew-judge":  Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=True),
+    "crew-draft":  Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=False),
+    "crew-scan":   Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=False),
+    "crew-vision": Capabilities(provider="anthropic", prompt_caching=True, extended_thinking=False),
     # Example of a later swap target — non-Claude, no Claude-only features:
     "local-llama": Capabilities(provider="other", prompt_caching=False, extended_thinking=False),
 }
